@@ -82,29 +82,47 @@ class MainActivity : Activity() {
             status.text = "Active le Bluetooth du téléphone puis relance la recherche."
             return
         }
-        status.text = "Recherche BLE en cours…\nFais tourner les pédales pour réveiller le Magene S3+."
-        val filters = listOf(
-            android.bluetooth.le.ScanFilter.Builder().setServiceUuid(android.os.ParcelUuid(heartRateService)).build(),
-            android.bluetooth.le.ScanFilter.Builder().setServiceUuid(android.os.ParcelUuid(cscService)).build()
+        status.text = "Recherche de tous les appareils BLE…\nFais tourner les pédales pour réveiller le Magene S3+."
+        synchronized(foundDevices) { foundDevices.clear() }
+        scanner?.startScan(
+            emptyList(),
+            android.bluetooth.le.ScanSettings.Builder()
+                .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build(),
+            callback
         )
-        scanner?.startScan(filters, android.bluetooth.le.ScanSettings.Builder().setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
     }
 
+    private val foundDevices = linkedMapOf<String, String>()
+
     private val callback = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val name = try { result.device.name ?: "Capteur sans nom" } catch (_: SecurityException) { "Capteur BLE" }
-            val services = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid }
-            val kind = when {
-                services.contains(heartRateService) -> "Cardio (service Bluetooth standard)"
-                services.contains(cscService) -> "Cadence/vitesse (service Bluetooth standard)"
-                else -> "Capteur BLE"
+        override fun onScanResult(callbackType: Int, scanResult: ScanResult) {
+            val name = try {
+                scanResult.device.name ?: scanResult.scanRecord?.deviceName ?: "Appareil sans nom"
+            } catch (_: SecurityException) {
+                scanResult.scanRecord?.deviceName ?: "Appareil BLE"
             }
-            runOnUiThread {
-                val line = "$kind : $name"
-                if (!status.text.contains(line)) status.append("\n\n$line")
+            val services = scanResult.scanRecord?.serviceUuids.orEmpty().map { it.uuid.toString() }
+            val kind = when {
+                services.contains(heartRateService.toString()) -> "CARDIO BLE"
+                services.contains(cscService.toString()) -> "CADENCE BLE"
+                else -> "BLE"
+            }
+            val serviceText = if (services.isEmpty()) "services non annoncés" else services.joinToString()
+            val line = "$kind | $name | RSSI ${scanResult.rssi} dBm\nServices : $serviceText"
+            val key = try { scanResult.device.address } catch (_: SecurityException) { "$name-$kind" }
+            synchronized(foundDevices) {
+                foundDevices[key] = line
+                val snapshot = foundDevices.values.toList()
+                runOnUiThread {
+                    status.text = "Appareils détectés : ${snapshot.size}\n\n" + snapshot.joinToString("\n\n")
+                }
             }
         }
-        override fun onScanFailed(errorCode: Int) { runOnUiThread { status.text = "Échec de recherche BLE : $errorCode" } }
+
+        override fun onScanFailed(errorCode: Int) {
+            runOnUiThread { status.text = "Échec de recherche BLE : $errorCode" }
+        }
     }
 
     private fun requestOverlay() {
