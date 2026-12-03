@@ -19,8 +19,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import java.util.UUID
 
 class MainActivity : Activity() {
@@ -28,9 +26,6 @@ class MainActivity : Activity() {
     private lateinit var scanButton: Button
     private val heartRateService = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
     private val cscService = UUID.fromString("00001816-0000-1000-8000-00805f9b34fb")
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (hasBlePermissions()) startScan() else status.text = "Autorisation Bluetooth nécessaire"
-    }
     private val adapter: BluetoothAdapter? by lazy {
         (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     }
@@ -65,14 +60,21 @@ class MainActivity : Activity() {
     private fun requestBlePermissions() {
         if (hasBlePermissions()) startScan() else {
             val requested = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-            permissions.launch(requested)
+            requestPermissions(requested, 41)
         }
     }
 
     private fun hasBlePermissions(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
-        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-    } else ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    } else checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 41) {
+            if (hasBlePermissions()) startScan() else status.text = "Autorisation Bluetooth nécessaire"
+        }
+    }
 
     @Suppress("MissingPermission")
     private fun startScan() {
